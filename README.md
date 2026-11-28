@@ -180,7 +180,64 @@ JavaFX contains native libraries, and Maven normally picks the jars that match t
 
 ### 4. Multi-module projects
 
-Configure the plugin only in the module that builds the application jar, and run the goal for that module (for example with `-pl`). The goal needs `mainClass`, so it fails in library modules that do not set it.
+Configure the plugin only in the module that builds the application jar. The goal needs `mainClass`, so it fails in library modules that do not set it.
+
+Run the goal for the application module only, and do not put `-am` on the same command line as the goal. The option `-am` also selects the modules that the application depends on, so the goal would run in each of them, and the build fails there because the plugin is not configured in those modules.
+
+Build the application and the modules it depends on first, then run the goal for the application module:
+
+```
+mvn clean package -pl my-app -am
+mvn flexitech-packager:publish -pl my-app
+```
+
+The second command does not compile anything. It uses the jar that the first command created in `my-app/target`.
+
+To use a single command, install the other modules into your local repository first. Do this once, and again after those modules change:
+
+```
+mvn clean install -DskipTests
+mvn clean package flexitech-packager:publish -pl my-app
+```
+
+Without the install step, `-pl` on its own fails because Maven cannot find the other modules.
+
+To package as part of a normal build, bind the goal to the `package` phase inside a profile in the application module. The packaging then runs only when you ask for the profile:
+
+```xml
+<profiles>
+	<profile>
+		<id>native-package</id>
+		<build>
+			<plugins>
+				<plugin>
+					<groupId>io.github.itech-framework</groupId>
+					<artifactId>flexitech-packager-maven-plugin</artifactId>
+					<version>0.1.0</version>
+					<executions>
+						<execution>
+							<phase>package</phase>
+							<goals>
+								<goal>publish</goal>
+							</goals>
+						</execution>
+					</executions>
+					<configuration>
+						<name>MyApp</name>
+						<mainClass>org.example.Main</mainClass>
+					</configuration>
+				</plugin>
+			</plugins>
+		</build>
+	</profile>
+</profiles>
+```
+
+```
+mvn clean package -Pnative-package -pl my-app -am
+```
+
+Here the plugin is declared only inside the profile, so the short name `flexitech-packager:publish` does not work without `-Pnative-package`.
 
 ## Configure the plugin
 
@@ -478,6 +535,8 @@ After you change and reinstall the plugin, run `mvn clean install` in the plugin
 | Message or symptom | Cause and fix |
 |---|---|
 | `No plugin found for prefix 'flexitech-packager'` | The plugin is not declared in the project's `pom.xml`, or it is not installed. Declare it as shown in [Configure the plugin](#configure-the-plugin), run `mvn clean install` in the plugin project, or use the full coordinates. |
+| `The parameters 'mainClass' for goal ... are missing or invalid` | The goal ran in a module that has no `mainClass`, usually because `-am` or a parent build selected library modules. Run the goal for the application module only. See [Multi-module projects](#4-multi-module-projects). |
+| `Could not find artifact` for another module of your project | You used `-pl` without `-am`, and the other modules are not installed. Run `mvn clean install -DskipTests` once, or build with `-am` first. See [Multi-module projects](#4-multi-module-projects). |
 | `jpackage was not found. Run Maven with JDK 17 or newer.` | Maven runs on a JRE or an old JDK. Use a JDK 17 or newer, and in Eclipse set it on the JRE tab. |
 | `jpackage cannot build for MAC on WINDOWS` | You asked for another system than the one running Maven. Run the build on that system, or remove `platform`. |
 | `Unknown platform` | `platform` is not one of `auto`, `windows`, `mac` or `linux`. |
